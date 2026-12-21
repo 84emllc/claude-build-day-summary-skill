@@ -6,7 +6,7 @@
 
 An agent skill for generating an end-of-session "build day summary": a dense, factual, narrative record of what shipped, broke, and was learned in a working session, auto-gathered from git/gh and the session's own context with no back-and-forth questions.
 
-Built by [84EM](https://84em.com) for use with Claude Code and other agent harnesses that load [Agent Skills](https://agentskills.io/specification).
+Built by [84EM](https://84em.com) for use with Claude Code, Codex, and other agent harnesses that load [Agent Skills](https://agentskills.io/specification).
 
 ## What is in here
 
@@ -30,7 +30,7 @@ The skill is then discoverable by its `name` and `description` frontmatter. No b
 
 ## Usage
 
-Ask the agent for a build day summary, day summary, or EOD summary at the end of a working session inside a project repo. It finds every session on the project before reading any of them: bb threads in every bb project (archived included), Claude Code transcripts in every project folder (matched on the project's paths, repositories and identifiers), and git and `gh` for every repository touched. Any source it could not check is listed with the reason. It then picks a structure that fits the session's shape, and writes a factual markdown file with no marketing voice, no emojis, and no em dashes. Claims it could not verify are marked as unverified.
+Ask the agent for a build day summary, day summary, or EOD summary at the end of a working session inside a project repo. It finds every session on the project before reading any of them: bb threads in every bb project (archived included), Claude Code transcripts in every project folder (matched on the project's paths, repositories and identifiers), active and archived Codex threads under `CODEX_HOME` (default `~/.codex`), and git and `gh` for every repository touched. Any source it could not check is listed with the reason. It then picks a structure that fits the session's shape, and writes a factual markdown file with no marketing voice, no emojis, and no em dashes. Claims it could not verify are marked as unverified.
 
 Every summary records the Operator's decisions and corrections, and a ledger of actions taken outside the repository (cards, messages, documents, settings, merges). A session that spans several projects produces one summary per project.
 

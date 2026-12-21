@@ -13,7 +13,8 @@ repositories:
   - <owner/name>
 sources:
   - bb thread <thread id>
-  - transcript <session id>
+  - Claude Code transcript <session id>
+  - Codex thread <thread id>
 sources_not_checked:
   - <source>: <reason>
 ---

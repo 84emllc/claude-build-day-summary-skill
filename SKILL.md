@@ -1,6 +1,6 @@
 ---
 name: build-day-summary
-description: Generate an end-of-session build day summary for the Operator. Use whenever the Operator asks for a "build day summary", "build summary", "day summary", "wrap up the day", "summarize today's work", "EOD summary", or any equivalent end-of-session writeup. Produces a dense, narrative, factually precise markdown file capturing what shipped, what broke, what was decided, what was done outside the repo, and what carries over. Finds every session on the project across all bb threads and Claude Code transcript folders, plus git and gh, lists any source it could not check, then has a separate agent check the draft and the coverage. Also audits a date range for days with no summary and backfills them. Asks the Operator nothing about content. Default invocation context is Claude Code at the end of a working session inside a project repo.
+description: Generate an end-of-session build day summary for the Operator. Use whenever the Operator asks for a "build day summary", "build summary", "day summary", "wrap up the day", "summarize today's work", "EOD summary", or any equivalent end-of-session writeup. Produces a dense, narrative, factually precise markdown file capturing what shipped, what broke, what was decided, what was done outside the repo, and what carries over. Finds every session on the project across bb threads, Claude Code transcripts, and active and archived Codex threads, plus git and gh, lists any source it could not check, then has a separate agent check the draft and the coverage. Also audits a date range for days with no summary and backfills them. Asks the Operator nothing about content. Default invocation context is Claude Code or Codex at the end of a working session inside a project repo.
 ---
 
 # Build Day Summary
@@ -33,8 +33,9 @@ Facts come from the session record, not from memory. Context may have been compa
 
 1. **bb threads, in every bb project.** Run `bb thread list --json --include-hidden` and again with `--archived`, with no `--project` filter: work for one project is often done in a thread filed under another. Keep threads whose activity overlaps the span, then read each one with `bb thread log <id> --all --format verbose` (or `--json` when you need a timestamp on each turn) and keep those that touch the project. For the current thread, `bb thread show --self` also gives the title, project, and pull request status. `bb thread history <id>` returns only the newest 50 prompts, so don't use it here. Check bb even when the current session isn't running in bb (`BB_THREAD_ID` unset): the Operator may have worked on the project from bb at another time.
 2. **Claude Code transcripts, in every project folder.** Search all JSONL files under `~/.claude/projects/`, not only the folder for the current working directory. Match on tool calls whose inputs name the project's paths, repositories, board, or client. Don't match on plain text: instruction and memory files that load into every session can name a project, and would make every transcript match. Transcripts hold every tool call and result, which bb's timeline condenses. Claude Code deletes them after `cleanupPeriodDays` (30 days by default), so older sessions may survive only in bb.
-3. **git and gh** for each repository touched, using `git -C <repo>` and `gh --repo <owner/name>`.
-4. **Dated files the work produced** (documents, exports, notes), when no session record survives. They show that a day had work, not what was decided.
+3. **Codex threads, including archived sessions.** Search JSONL transcripts recursively under both `${CODEX_HOME:-$HOME/.codex}/sessions/` and `${CODEX_HOME:-$HOME/.codex}/archived_sessions/`. Check both even when running outside Codex. Use event timestamps to find activity in the span, including threads started earlier. Match the project using the working directory (`session_meta.payload.cwd`), repository metadata, or tool inputs that identify the project. Confirm actual work in the prompts, calls, and results. Ignore incidental mentions in loaded instructions or memory. Record the thread ID from session metadata and the transcript path. Count each thread once even if it appears in multiple locations.
+4. **git and gh** for each repository touched, using `git -C <repo>` and `gh --repo <owner/name>`.
+5. **Dated files the work produced** (documents, exports, notes), when no session record survives. They show that a day had work, not what was decided.
 
 **Record coverage.** List every source you checked and every source you could not check, with the reason (bb not installed, transcripts past retention, a command that failed). Both lists go in the frontmatter and in the report to the Operator. An unchecked source must be visible, never silent.
 
@@ -172,7 +173,8 @@ repositories:
   - <owner/name>
 sources:
   - bb thread <thread id>
-  - transcript <session id>
+  - Claude Code transcript <session id>
+  - Codex thread <thread id>
 sources_not_checked:
   - <source>: <reason>
 ---
@@ -229,8 +231,8 @@ Tests / infrastructure:
 
 **Separate validation pass.** Write the draft to a scratch file outside any repository. When the harness can start a subagent, dispatch one with fresh context and a read-only brief:
 
-- Inputs: the draft path, the span, the project identifiers used in step 1, the bb thread IDs and transcript paths found, and the list of repositories.
-- Task: check every factual claim in the draft against those sources, and check the record for anything important the draft leaves out, especially Operator decisions and corrections, actions outside the repo, unanswered questions, and reversals. Also check coverage: repeat a quick version of the step 1 search and report any bb thread, transcript, or repository in the span that the draft's sources miss. Then read the "Next session" section as a fresh agent would: list anything it would still have to ask the Operator or search for before starting the next unit (a missing path, command, spec location, date, or state).
+- Inputs: the draft path, the span, the project identifiers used in step 1, bb and Codex thread IDs, Claude Code and Codex transcript paths, and the list of repositories.
+- Task: check every factual claim in the draft against those sources, and check the record for anything important the draft leaves out, especially Operator decisions and corrections, actions outside the repo, unanswered questions, and reversals. Also check coverage: repeat a quick version of the step 1 search and report any bb thread, Claude Code transcript, active or archived Codex thread, or repository in the span that the draft's sources miss. Then read the "Next session" section as a fresh agent would: list anything it would still have to ask the Operator or search for before starting the next unit (a missing path, command, spec location, date, or state).
 - Output: a list of errors (claim, what the source says, where) and omissions. The subagent edits nothing.
 
 Apply the corrections the sources confirm. Where the subagent and the draft disagree, settle it by reading the source, not by picking a side. When no subagent is available, run the same check yourself as a second pass against the sources, reading them fresh rather than from memory.
@@ -252,7 +254,7 @@ After writing, tell the Operator:
 - The filename created
 - A one-sentence description of what's in it
 - What the validation pass changed
-- The sources not checked, with reasons
+- The sources checked and any sources not checked, with reasons for gaps
 - Any sections you deliberately skipped (so they can flag if you misjudged)
 
 Do not narrate the gathering process or the section-selection process. The output is the file.
@@ -276,7 +278,7 @@ When the Operator asks which days have no summary, or asks for a backfill:
 - **Never write "I" or "we" as if Claude was the actor.** The actor is the Operator, the agent, a named subagent, or unnamed (passive voice is fine for technical actions: "was deleted", "was renamed"). Decisions, reversals, and outward actions always name the actor.
 - **Never ask the Operator about content.** Best-effort draft, every time. The only permitted question is the destination, when a rule requires it.
 - **Never skip the validation pass.** Use a separate agent when the harness has one; otherwise run the second pass yourself.
-- **Never skip a source silently.** Search every source in step 1, across all bb projects and all transcript folders. Anything not checked is listed with its reason.
+- **Never skip a source silently.** Search every source in step 1, across all bb projects, Claude Code project folders, and both Codex session directories. Anything not checked is listed with its reason.
 - **Never write filler.** If an optional section has nothing real, omit it.
 
 ## Reference files
